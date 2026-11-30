@@ -222,9 +222,13 @@ html {
   text-align: center;
 }
 
-.teaser-copy h1 {
+/* The big "P3GASUS" over the video. It is not a heading: the page's one h1 is the paper title below. */
+.teaser-copy .teaser-title {
+  max-width: 1000px;
+  margin: 0 auto;
   color: #ffffff;
   font-size: clamp(4rem, 12vw, 7.4rem);
+  font-weight: 700;
   line-height: 0.9;
 }
 
