@@ -10,6 +10,7 @@
   <meta name="description"
     content="P3GASUS is a framework for robust distributed execution of pre-planned paths in ultra-large multi-agent robot systems.">
   <meta name="theme-color" content="#111111">
+  <meta name="google-site-verification" content="jaQH78P8GIo0BlFuQvPBzGcxJ6qmcWQmI8uZHPwN4O0" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css?family=Google+Sans|Noto+Sans" rel="stylesheet">
@@ -24,10 +25,14 @@
         <span>P3GASUS</span>
       </a> -->
       <div class="nav-links">
-        <a href="#experiments">Experiments</a>
         <a href="#abstract">Abstract</a>
-        <a href="#visualizer">Data</a>
-        <a href="#benchmarks">Benchmarks</a>
+        <a href="#experiments">Experiments</a>
+        <a href="#visualizer">Results</a>
+        <a href="#problem">Motivation</a>
+        <a href="#method">How It Works</a>
+        <a href="#discrete">Discrete</a>
+        <a href="#continuous">Continuous</a>
+        <a href="#compare">Which Graph When</a>
         <a href="#bibtex">BibTeX</a>
       </div>
       <div class="nav-resources" aria-label="Project resources">
@@ -49,8 +54,9 @@
 
   <main>
     <section class="teaser" aria-label="P3GASUS overview video">
-      <video autoplay muted loop playsinline preload="auto">
-        <source src="assets/Background.mp4" type="video/mp4">
+      <video autoplay muted loop playsinline preload="auto" poster="assets/video/teaser.webp">
+        <source src="assets/video/teaser.av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
+        <source src="assets/video/teaser.h264.mp4" type="video/mp4">
       </video>
       <div class="teaser-copy">
         <h1>P3GASUS</h1>
@@ -90,27 +96,6 @@
       </div>
     </section>
 
-    <section id="experiments" class="section">
-      <div class="section-heading">
-        <h2>Robot Experiments</h2>
-        <p>Discrete and continuous teams execute pre-planned paths with distributed dependency checks.</p>
-      </div>
-      <div class="video-grid">
-        <figure class="video-card">
-          <video controls autoplay muted loop playsinline preload="auto">
-            <source src="assets/DiscreteSpace-RealRobots.mp4" type="video/mp4">
-          </video>
-          <figcaption>Discrete-space real-robot execution.</figcaption>
-        </figure>
-        <figure class="video-card">
-          <video controls autoplay muted loop playsinline preload="auto">
-            <source src="assets/ContinuousSpace-RealRobots.mp4" type="video/mp4">
-          </video>
-          <figcaption>Continuous-space real-robot execution.</figcaption>
-        </figure>
-      </div>
-    </section>
-
     <section id="abstract" class="section">
       <h2>Abstract</h2>
       <div class="text-columns">
@@ -121,10 +106,10 @@
           necessary robots during execution by post-processing all agents' paths into a static directed graph with
           actions as nodes and edges representing the execution precedence order between actions. However, ADG's
           creation phase currently requires an exhaustive search of the action space that inflates both computation and
-          communication (O(R2 T2), where R is the number of robots and T is the maximum path length). This makes ADG the
+          communication (O(R<sup>2</sup>T<sup>2</sup>), where R is the number of robots and T is the maximum path length). This makes ADG the
           bottleneck for current state-of-the-art MAPF planners, which can solve for up to 10000 agents, and lifelong
           MAPF, which needs constant replanning during execution. Moreover, this biquadratic scaling also limits the
-          extension of ADG to continuous space scenarios, where high-frequency updates typically effectively result in
+          extension of ADG to continuous space scenarios, where high-frequency updates typically result in
           long path lengths. Addressing these limitations, in this work, we propose three improved execution graphs to
           cater to different needs and scenarios: SAGE, which adds edges based on the sequence in which robots visit a
           position; MAGE, which takes the execution graph of SAGE as input and prunes its redundant edges, reducing
@@ -135,6 +120,30 @@
           distributed path execution for both discrete and continuous scenarios, we introduce P3GASUS, an end-to-end
           method for pre-planned path execution in multi-agent systems.
         </p>
+      </div>
+    </section>
+
+    <section id="experiments" class="section">
+      <div class="section-heading">
+        <h2>Robot Experiments</h2>
+        <p>Discrete and continuous teams execute pre-planned paths with distributed dependency checks.</p>
+      </div>
+      <div class="video-grid">
+        <figure class="video-card">
+          <video data-autoplay controls muted loop playsinline preload="none" poster="assets/video/robots-discrete.jpg">
+            <source src="assets/video/robots-discrete.av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
+            <source src="assets/video/robots-discrete.h264.mp4" type="video/mp4">
+          </video>
+          <figcaption>Discrete space: a team of 300 robots (8 real, 292 virtual).</figcaption>
+        </figure>
+        <figure class="video-card">
+          <video data-autoplay controls muted loop playsinline preload="none"
+            poster="assets/video/robots-continuous.jpg">
+            <source src="assets/video/robots-continuous.av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>
+            <source src="assets/video/robots-continuous.h264.mp4" type="video/mp4">
+          </video>
+          <figcaption>Continuous space: a team of 16 robots (8 real, 8 virtual).</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -156,7 +165,7 @@
           <label>
             Scale
             <select id="scale-select">
-              <option value="linear">Linear</option>
+              <option value="linear" selected>Linear</option>
               <option value="log">Log</option>
             </select>
           </label>
@@ -179,24 +188,550 @@
       </div>
     </section>
 
-    <section id="benchmarks" class="section">
+    <section id="problem" class="section">
       <div class="section-heading">
-        <h2>Benchmark Snapshots</h2>
-        <p>Method-level exports for SAGE, MAGE, and FORTED.</p>
+        <h2>Why Execution Graphs?</h2>
+        <p>
+          Lifelong MAPF planners can now plan paths for 10,000 robots at once. But every MAPF plan rests on
+          assumptions that real robots break.
+        </p>
       </div>
-      <div class="benchmark-grid method-snapshots">
-        <figure class="media-card">
-          <img src="assets/SAGE.jpg" alt="SAGE benchmark visualization" loading="lazy" decoding="async">
-          <figcaption>SAGE</figcaption>
+
+      <ul class="assumptions" aria-label="Assumptions in a MAPF problem">
+        <li>
+          <svg viewBox="0 0 96 96" aria-hidden="true">
+            <path
+              d="M82 38 62 38 62 26 82 26 82 38ZM82 54 62 54 62 42 82 42 82 54ZM82 70 62 70 62 58 82 58 82 70ZM38 70 38 58 58 58 58 70 38 70ZM14 70 14 58 34 58 34 70 14 70ZM14 42 34 42 34 54 14 54 14 42ZM14 26 34 26 34 38 14 38 14 26ZM58 42 58 54 38 54 38 42 58 42ZM58 26 58 38 38 38 38 26 58 26ZM8 20 8 76 88 76 88 20 8 20Z" />
+          </svg>
+          <span>World-to-cell discretization</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 96 96" aria-hidden="true">
+            <path
+              d="M47.908 81.053C32.4396 81.0574 19.8964 68.5214 19.892 53.053 19.8876 37.5846 32.4236 25.0414 47.892 25.037 63.3604 25.0326 75.9036 37.5686 75.908 53.037 75.908 53.0397 75.908 53.0423 75.908 53.045 75.9356 68.4858 63.4408 81.0254 48.0001 81.053 47.9694 81.053 47.9387 81.053 47.908 81.053ZM71.608 28.638 74.608 25.638C75.729 24.4463 75.6844 22.575 74.508 21.438 73.3503 20.3098 71.5181 20.2661 70.308 21.338L66.908 24.838C62.1507 21.615 56.6368 19.6851 50.908 19.238L50.908 15.038 59.908 15.038 59.908 9.038 35.908 9.038 35.908 15.038 44.908 15.038 44.908 19.138C26.1498 20.7701 12.2664 37.2998 13.8986 56.0579 15.5307 74.8161 32.0604 88.6995 50.8185 87.0674 69.5767 85.4352 83.4601 68.9056 81.8279 50.1474 81.1175 41.9822 77.4894 34.3463 71.608 28.638Z" />
+            <path
+              d="M47.906 29.03C61.1608 29.03 71.906 39.7752 71.906 53.03 71.906 66.2848 61.1608 77.03 47.906 77.03Z" />
+          </svg>
+          <span>Time-to-step discretization</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 96 96" aria-hidden="true">
+            <path
+              d="M64.672 72 64.672 68.416C66.8425 67.2213 67.6335 64.4933 66.4389 62.3228 65.6487 60.8873 64.1386 59.9968 62.5 60L62.447 60C56.705 53.315 54.863 45.344 54.275 37.306 60.0262 34.1194 62.1052 26.874 58.9186 21.1228 55.7321 15.3717 48.4866 13.2927 42.7355 16.4792 36.9843 19.6658 34.9053 26.9112 38.0918 32.6624 39.1586 34.5876 40.7381 36.1794 42.655 37.261 41.997 45.036 40.088 53.543 34.555 60L34.5 60C32.0225 59.9925 30.008 61.9949 30.0005 64.4725 29.9956 66.1143 30.8879 67.6276 32.327 68.418L32.327 72 28 72 28 81 69 81 69 72Z" />
+          </svg>
+          <span>One robot per cell</span>
+        </li>
+        <li class="is-broken">
+          <svg viewBox="0 0 96 96" aria-hidden="true">
+            <path d="M45 38 51 38 51 25 59 25 48 14 37 25 45 25 45 38Z" />
+            <path d="M51 58 45 58 45 71 37 71 48 82 59 71 51 71 51 58Z" />
+            <path d="M82 48 71 37 71 45 58 45 58 51 71 51 71 59 82 48Z" />
+            <path d="M38 51 38 45 25 45 25 37 14 48 25 59 25 51 38 51Z" />
+          </svg>
+          <span>Synchronized &amp; perfect movement</span>
+          <em>Breaks on real robots</em>
+        </li>
+      </ul>
+
+      <p class="problem-lead">
+        Real robots slip, stall and get delayed, so they drift out of step with the plan.
+        How much should they wait for each other?
+      </p>
+
+      <div class="sync-grid">
+        <figure class="sync-card">
+          <div class="sync-media">
+            <video data-autoplay muted loop playsinline preload="none" poster="assets/problem/no-sync.jpg"
+              aria-label="Simulation: robots executing without synchronization collide after a delay">
+              <source src="assets/problem/no-sync.mp4" type="video/mp4">
+            </video>
+          </div>
+          <figcaption>
+            <span class="sync-tag is-bad">No synchronization</span>
+            A single delay cascades, and robots collide.
+          </figcaption>
         </figure>
-        <figure class="media-card">
-          <img src="assets/MAGE.png" alt="MAGE benchmark visualization" loading="lazy" decoding="async">
-          <figcaption>MAGE</figcaption>
+        <figure class="sync-card">
+          <div class="sync-media">
+            <video data-autoplay muted loop playsinline preload="none" poster="assets/problem/full-sync.jpg"
+              aria-label="Simulation: fully synchronized robots all wait for the slowest one">
+              <source src="assets/problem/full-sync.mp4" type="video/mp4">
+            </video>
+          </div>
+          <figcaption>
+            <span class="sync-tag is-bad">Full synchronization</span>
+            Every robot waits for the slowest one, adding needless delay. These are the fully synchronized
+            policies of <a href="#ref-1">[1]</a>.
+          </figcaption>
         </figure>
-        <figure class="media-card">
-          <img src="assets/FORTED.png" alt="FORTED benchmark visualization" loading="lazy" decoding="async">
-          <figcaption>FORTED</figcaption>
+        <figure class="sync-card">
+          <div class="sync-media">
+            <video data-autoplay muted loop playsinline preload="none" poster="assets/problem/selective-sync.jpg"
+              aria-label="Simulation: with an action dependency graph only robots that share cells wait">
+              <source src="assets/problem/selective-sync.mp4" type="video/mp4">
+            </video>
+          </div>
+          <figcaption>
+            <span class="sync-tag is-good">Selective synchronization</span>
+            An Action Dependency Graph (ADG) <a href="#ref-2">[2]</a> makes only robots whose paths share a cell
+            wait for each other.
+          </figcaption>
         </figure>
+      </div>
+
+      <p class="problem-bridge">
+        ADG gets the behaviour right, but building it takes an exhaustive O(R<sup>2</sup>T<sup>2</sup>) search over
+        every pair of actions, which becomes the bottleneck at thousands of robots or in lifelong MAPF, where the graph
+        is rebuilt constantly. <strong>P3GASUS removes that bottleneck.</strong>
+      </p>
+
+      <ol class="refs">
+        <li id="ref-1">H. Ma, T. K. S. Kumar, and S. Koenig, "Multi-Agent Path Finding with Delay Probabilities," AAAI,
+          2017.</li>
+        <li id="ref-2">W. H&ouml;nig, S. Kiesel, A. Tinka, J. W. Durham, and N. Ayanian, "Persistent and Robust
+          Execution of MAPF
+          Schedules in Warehouses," IEEE RA-L, vol. 4, no. 2, pp. 1125&ndash;1131, 2019.</li>
+      </ol>
+    </section>
+
+    <section id="method" class="section">
+      <div class="section-heading">
+        <h2>How It Works</h2>
+        <p>
+          P3GASUS turns pre-planned paths into an execution graph that robots follow in a fully distributed way.
+          Its graphs are <strong>created faster than ADG</strong>, and
+          they need <strong>no more communication than ADG</strong> during execution, in both discrete and continuous
+          space.
+        </p>
+      </div>
+
+      <figure class="pipeline" aria-label="The P3GASUS pipeline">
+        <div class="pipe-stage">
+          <img src="assets/overview/paths.png" alt="Paths for many robots on a grid" loading="lazy">
+          <p class="pipe-title">Pre-planned paths</p>
+          <p>From a MAPF planner</p>
+        </div>
+        <span class="pipe-arrow" aria-hidden="true"></span>
+        <div class="pipe-stage is-core">
+          <p class="pipe-title">P3GASUS</p>
+          <img src="assets/overview/graph.png"
+            alt="An execution graph: one row of actions per robot with dependency edges between rows" loading="lazy">
+          <div class="pipe-parts">
+            <div>
+              <p class="pipe-part-title"><span>1</span>Graph creation</p>
+              <p>SAGE, MAGE or FORTED</p>
+            </div>
+            <div>
+              <p class="pipe-part-title"><span>2</span>Graph execution</p>
+              <ul>
+                <li>Fully distributed</li>
+                <li>Robust to message drops</li>
+                <li>Resolves robot-chaining delays (discrete space)</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <span class="pipe-arrow" aria-hidden="true"></span>
+        <div class="pipe-stage">
+          <img src="assets/overview/execution.jpg" alt="Thousands of robots executing paths in a simulated warehouse"
+            loading="lazy">
+          <p class="pipe-title">Robot execution</p>
+          <p>Discrete or continuous space</p>
+        </div>
+      </figure>
+
+      <figure class="reach-chart">
+        <figcaption>
+          <p class="reach-title">How far does one second go?</p>
+          <p class="reach-sub">Largest team whose execution graph is built within 1&nbsp;s (C++ implementation)</p>
+        </figcaption>
+        <ol class="bar-list">
+          <li class="bar-row is-highlight" tabindex="0" data-tip="18.5&times; more agents than ADG">
+            <span class="bar-name">FORTED</span>
+            <span class="bar-track"><span class="bar" style="--v:1"></span><span class="bar-value">5,000
+                agents</span></span>
+          </li>
+          <li class="bar-row" tabindex="0" data-tip="5.5&times; more agents than ADG">
+            <span class="bar-name">SAGE</span>
+            <span class="bar-track"><span class="bar" style="--v:0.296"></span><span
+                class="bar-value">1,480</span></span>
+          </li>
+          <li class="bar-row" tabindex="0" data-tip="1.4&times; more agents than ADG">
+            <span class="bar-name">MAGE</span>
+            <span class="bar-track"><span class="bar" style="--v:0.078"></span><span
+                class="bar-value">390</span></span>
+          </li>
+          <li class="bar-row" tabindex="0" data-tip="Baseline">
+            <span class="bar-name">ADG</span>
+            <span class="bar-track"><span class="bar" style="--v:0.054"></span><span
+                class="bar-value">270</span></span>
+          </li>
+        </ol>
+      </figure>
+
+      <nav class="space-links" aria-label="How it works in each setting">
+        <a href="#discrete">
+          <strong>Discrete space</strong>
+          <span>Grid maps such as warehouses: SAGE, MAGE and FORTED</span>
+        </a>
+        <a href="#continuous">
+          <strong>Continuous space</strong>
+          <span>Waypoint paths such as road traffic: SAGE and MAGE</span>
+        </a>
+      </nav>
+    </section>
+
+    <section id="discrete" class="section">
+      <div class="section-heading">
+        <p class="kicker">How it works</p>
+        <h2>Discrete Space</h2>
+        <p>
+          Robots move between the cells of a grid, one step per timestep, and two robots conflict when they use the
+          same cell.
+        </p>
+      </div>
+
+      <div class="example">
+        <ol class="example-grids" aria-label="Running example, timesteps 0 to 3">
+          <li><img src="assets/example/t0.jpg" alt="Timestep 0: robot 1 at cell 2,1; robot 2 at 1,2; robot 3 at 3,1"
+              loading="lazy"><span>t = 0</span></li>
+          <li><img src="assets/example/t1.jpg" alt="Timestep 1: robot 2 moves to 1,1" loading="lazy"><span>t = 1</span>
+          </li>
+          <li><img src="assets/example/t2.jpg" alt="Timestep 2: robot 1 moves to 1,1, robot 2 to 1,0, robot 3 to 2,1"
+              loading="lazy"><span>t = 2</span></li>
+          <li><img src="assets/example/t3.jpg" alt="Timestep 3: robot 1 reaches 0,1 and robot 3 reaches 1,1"
+              loading="lazy"><span>t = 3</span></li>
+        </ol>
+        <div class="example-text">
+          <p class="kicker">Running example</p>
+          <p>
+            Three robots
+            <span class="robot-dot" style="--dot:#356EF4"></span>R1,
+            <span class="robot-dot" style="--dot:#9DFF1C"></span>R2 and
+            <span class="robot-dot" style="--dot:#EC2BD2"></span>R3
+            (squares) move toward their goals (circles). In the graph, each robot's path becomes one row of nodes,
+            one per timestep, labelled with the cell <code>[row,col]</code> it occupies. <code>R1:2</code> is robot 1
+            at timestep 2.
+          </p>
+          <ul class="example-legend">
+            <li>
+              <svg viewBox="0 0 44 12" aria-hidden="true">
+                <line x1="2" y1="6" x2="36" y2="6" stroke="#7b8794" stroke-width="2.4" stroke-dasharray="5 4" />
+                <path d="M34 2 L41 6 L34 10" fill="none" stroke="#7b8794" stroke-width="2.4" />
+              </svg>
+              Same robot's next action
+            </li>
+            <li>
+              <svg viewBox="0 0 44 12" aria-hidden="true">
+                <line x1="2" y1="6" x2="38" y2="6" stroke="#9c9c9c" stroke-width="3" />
+                <path d="M34 2 L41 6 L34 10" fill="none" stroke="#9c9c9c" stroke-width="3" />
+              </svg>
+              Inter-robot dependency, which is also a message during execution
+            </li>
+          </ul>
+          <p class="adg-rule">
+            <span class="rule-math">s<span class="ss"><sup>i</sup><sub>k</sub></span> = g<span
+                class="ss"><sup>j</sup><sub>l</sub></span> &nbsp;and&nbsp; k &le; l</span>
+            <span>
+              Robot j's action l depends on robot i's action k if l ends in the cell where k starts, and robot i is
+              there
+              first. In plain terms, j may only move into a cell after i has left it.
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <ol class="method-steps">
+        <li class="method-step is-baseline">
+          <div class="step-head">
+            <span class="step-label">Baseline</span>
+            <h3>ADG <span>Action Dependency Graph</span></h3>
+            <p class="step-idea">Compare every action against every later action of every other robot.</p>
+          </div>
+          <figure class="anim-card dv-card" data-discrete-viz="adg">
+            <div class="dv-stage">
+              <svg class="dv-grid" aria-hidden="true"></svg>
+              <svg class="dv-graph" role="img" aria-label="ADG testing each action against the later actions of every other robot. The grid shows the two robots compared, the execution graph gains an edge for each match, and a matrix marks every pair checked: 33 probes for 5 dependencies."></svg>
+              <svg class="dv-panel" aria-hidden="true"></svg>
+            </div>
+            <figcaption class="viz-status">
+              <div class="viz-phases" role="group" aria-label="Jump to a phase"></div>
+              <p class="viz-caption"><strong></strong> <span></span></p>
+            </figcaption>
+          </figure>
+          <div class="step-body">
+            <p>
+              Each probe tests one pair of actions against the rule above, and the matrix marks every pair ADG checks.
+              It finds every dependency, but the search grows as O(R<sup>2</sup>T<sup>2</sup>) in the number of robots R
+              and path length T. Even this tiny example takes 33 probes to find 5 dependencies.
+            </p>
+            <ul class="step-stats">
+              <li><strong>O(R<sup>2</sup>T<sup>2</sup>)</strong> pairwise search</li>
+              <li><strong>33</strong> probes for 5 dependencies</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="method-step">
+          <div class="step-head">
+            <span class="step-label">Method 1</span>
+            <h3>SAGE <span>Speedy Action Graph for Execution</span></h3>
+            <p class="step-idea">Sort actions into one list per cell, in the order robots visit it.</p>
+          </div>
+          <figure class="anim-card dv-card" data-discrete-viz="sage">
+            <div class="dv-stage">
+              <svg class="dv-grid" aria-hidden="true"></svg>
+              <svg class="dv-graph" role="img" aria-label="SAGE building one list per cell as the robots move, then, cell by cell, linking each visit to the next visit of every other robot, giving the same 5 dependencies as ADG. Hovering a cell list highlights the dependencies it produced."></svg>
+              <svg class="dv-panel" aria-hidden="true"></svg>
+            </div>
+            <figcaption class="viz-status">
+              <div class="viz-phases" role="group" aria-label="Jump to a phase"></div>
+              <p class="viz-caption"><strong></strong> <span></span></p>
+            </figcaption>
+          </figure>
+          <div class="step-body">
+            <p>
+              Sweeping through time, SAGE appends each action to the list for its cell. Two actions can only depend on
+              each other if they share a list, so edges are added there and nowhere else. The result is exactly ADG's
+              graph, with the same edges and the same execution behaviour, but without the exhaustive search.
+            </p>
+            <ul class="step-stats">
+              <li><strong>~5000&times;</strong> faster than ADG</li>
+              <li><strong>Identical</strong> edges to ADG</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="method-step">
+          <div class="step-head">
+            <span class="step-label">Method 2</span>
+            <h3>MAGE <span>Minimal Action Graph for Execution</span></h3>
+            <p class="step-idea">Start from SAGE's graph and remove every dependency that is already implied.</p>
+          </div>
+          <figure class="anim-card dv-card" data-discrete-viz="mage">
+            <div class="dv-stage no-grid">
+              <svg class="dv-graph" role="img" aria-label="MAGE running a depth-first search over SAGE's graph and deleting R1:0 to R3:2 and R2:1 to R3:3, whose targets are already reachable, leaving 3 dependencies. After it plays, hovering an action highlights everything reachable from it."></svg>
+              <svg class="dv-panel" aria-hidden="true"></svg>
+            </div>
+            <figcaption class="viz-status">
+              <div class="viz-phases" role="group" aria-label="Jump to a phase"></div>
+              <p class="viz-caption"><strong></strong> <span></span></p>
+            </figcaption>
+          </figure>
+          <div class="step-body">
+            <p>
+              For each action with several outgoing edges, a depth-first search collects everything reachable through
+              its first edge. Any other edge whose target is already reachable is redundant and is deleted. Here,
+              <code>R1:0&rarr;R3:2</code> is implied by <code>R1:0&rarr;R1:1&rarr;R3:2</code>, and
+              <code>R2:1&rarr;R3:3</code> by <code>R2:1&rarr;R1:2&rarr;R3:3</code>. Reachable sets are stored as they are found, so each
+              action is explored only once. Every deleted edge is one less message between robots during execution.
+            </p>
+            <ul class="step-stats">
+              <li><strong>~16&times;</strong> less communication</li>
+              <li><strong>~300&times;</strong> faster than ADG</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="method-step" id="forted">
+          <div class="step-head">
+            <span class="step-label">Method 3</span>
+            <h3>FORTED <span>Fast O(RT) Graph for Execution</span></h3>
+            <p class="step-idea">One pass through time, remembering only the last action in each cell.</p>
+          </div>
+          <figure class="anim-card dv-card" data-discrete-viz="forted">
+            <div class="dv-stage">
+              <svg class="dv-grid" aria-hidden="true"></svg>
+              <svg class="dv-graph" role="img" aria-label="FORTED sweeping through time with one memory slot per cell, adding an edge whenever a different robot arrives, giving the same 3 dependencies as MAGE."></svg>
+              <svg class="dv-panel" aria-hidden="true"></svg>
+            </div>
+            <figcaption class="viz-status">
+              <div class="viz-phases" role="group" aria-label="Jump to a phase"></div>
+              <p class="viz-caption"><strong></strong> <span></span></p>
+            </figcaption>
+          </figure>
+          <div class="step-body">
+            <div>
+              <p>
+                Most redundancy follows one pattern, <strong>S-transitivity</strong>: in a cell's visit list, an edge to
+                any later visitor is already implied by the chain of consecutive visitors. It accounts for about 80% of
+                all redundant edges, so FORTED only links consecutive visitors, which needs just one memory slot per
+                cell. When a different robot arrives, FORTED adds one edge from the stored action and replaces it; when
+                the same robot stays, it only replaces it. This takes O(RT) time and leaves negligible redundancy. In
+                this example, it builds exactly MAGE's graph.
+              </p>
+              <figure class="s-transitivity">
+                <svg viewBox="0 0 400 126" role="img"
+                  aria-label="Cell [1,1] is visited by R2 at step 1, R1 at step 2, then R3 at step 3. The edges R2:1 to R1:2 and R1:2 to R3:3 already imply R2:1 to R3:3, so FORTED never adds it.">
+                  <defs>
+                    <marker id="st-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7"
+                      orient="auto-start-reverse">
+                      <path d="M1 1 L9 5 L1 9" fill="none" stroke="#4b5563" stroke-width="1.8" />
+                    </marker>
+                    <marker id="st-arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7"
+                      orient="auto-start-reverse">
+                      <path d="M1 1 L9 5 L1 9" fill="none" stroke="#c53030" stroke-width="1.8" />
+                    </marker>
+                  </defs>
+                  <text x="0" y="62" class="st-cell">[1,1]</text>
+                  <rect x="52" y="38" width="336" height="36" rx="6" fill="none" stroke="#c9d1d9" />
+                  <rect x="64" y="43" width="84" height="26" rx="3" fill="#9DFF1C" /><text x="106" y="61"
+                    class="st-node">R2:1</text>
+                  <rect x="178" y="43" width="84" height="26" rx="3" fill="#356EF4" /><text x="220" y="61"
+                    class="st-node">R1:2</text>
+                  <rect x="292" y="43" width="84" height="26" rx="3" fill="#EC2BD2" /><text x="334" y="61"
+                    class="st-node">R3:3</text>
+                  <path d="M118 41 C130 14 196 14 208 41" fill="none" stroke="#4b5563" stroke-width="2"
+                    marker-end="url(#st-arrow)" />
+                  <path d="M232 41 C244 14 310 14 322 41" fill="none" stroke="#4b5563" stroke-width="2"
+                    marker-end="url(#st-arrow)" />
+                  <path d="M106 72 C128 104 312 104 334 72" fill="none" stroke="#c53030" stroke-width="2"
+                    stroke-dasharray="5 4" marker-end="url(#st-arrow-red)" />
+                  <text x="220" y="121" class="st-note">R2:1&#8594;R3:3 is implied, so never added</text>
+                </svg>
+              </figure>
+            </div>
+            <ul class="step-stats">
+              <li><strong>~8000&times;</strong> faster than ADG</li>
+              <li><strong>~14&times;</strong> less communication</li>
+            </ul>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="continuous" class="section">
+      <div class="section-heading">
+        <p class="kicker">How it works</p>
+        <h2>Continuous Space</h2>
+        <p>
+          In continuous space, such as road traffic, a path is a list of waypoints, one per timestep, and two robots
+          conflict when they come within a safety radius rather than when they share a cell.
+        </p>
+      </div>
+
+      <div class="continuous-rule">
+        <p class="adg-rule">
+          <span class="rule-math"><span class="norm">&#8214;</span>s<span class="ss"><sup>i</sup><sub>k</sub></span>
+            &minus; g<span class="ss"><sup>j</sup><sub>l</sub></span><span class="norm">&#8214;</span> &lt; r
+            &nbsp;and&nbsp; k &le; l</span>
+          <span>
+            The discrete rule, with &ldquo;same cell&rdquo; replaced by &ldquo;closer than r&rdquo;. r is the smallest
+            gap between any two robots at the same timestep in the plan, so two waypoints closer than r are always
+            visited at different times, and their order has to be kept.
+          </span>
+        </p>
+      </div>
+
+      <ol class="method-steps is-continuous">
+        <li class="method-step">
+          <div class="step-head">
+            <span class="step-label">Method 1</span>
+            <h3>SAGE <span>Speedy Action Graph for Execution</span></h3>
+            <p class="step-idea">Swap the per-cell lists for a KD-tree, then search radius r around each action.</p>
+          </div>
+          <figure class="anim-card kd-card" data-kd-viz>
+            <div class="kd-stage">
+              <svg class="kd-space" role="img"
+                aria-label="Three robots' waypoints in continuous space are stored in a KD-tree. Each action then searches radius r around where it starts, and adds a dependency to the earliest later waypoint of every other robot in range."></svg>
+              <svg class="kd-tree" role="img"
+                aria-label="The KD-tree being built and searched, and the list of dependencies found: R1:1 to R3:2, R1:2 to R3:3, R2:2 to R1:3, and R2:3 to R1:4."></svg>
+            </div>
+            <figcaption class="viz-status">
+              <div class="viz-phases" role="group" aria-label="Jump to a phase"></div>
+              <p class="viz-caption"><strong></strong> <span></span></p>
+            </figcaption>
+          </figure>
+          <div class="step-body">
+            <p>
+              The KD-tree halves the space at the median again and again, so each leaf holds a couple of nearby
+              waypoints. Sweeping through time, SAGE searches radius r around where each action starts, and the tree
+              skips every leaf the circle doesn't touch, so each search checks only nearby waypoints instead of every
+              waypoint of every robot. For each other robot, the earliest later waypoint in range gets an edge. Later
+              ones are implied by that robot's own order, and earlier ones are handled from the other robot's side.
+              The result is exactly continuous ADG's graph.
+            </p>
+            <ul class="step-stats">
+              <li><strong>Identical</strong> edges to continuous ADG</li>
+              <li><strong>Up to ~2000&times;</strong> faster than ADG (40 robots, Python)</li>
+            </ul>
+          </div>
+        </li>
+
+        <li class="method-step is-compact">
+          <div class="step-head">
+            <span class="step-label">Method 2</span>
+            <h3>MAGE <span>Minimal Action Graph for Execution</span></h3>
+            <p class="step-idea"><span class="chip is-good">Unchanged</span></p>
+          </div>
+          <div class="step-body">
+            <p>
+              As MAGE takes a graph as input and returns a transitive reduction of the graph, MAGE&rsquo;s algorithm
+              remains the same for both continuous and discrete cases.
+            </p>
+          </div>
+        </li>
+
+        <li class="method-step is-compact">
+          <div class="step-head">
+            <span class="step-label">Method 3</span>
+            <h3>FORTED <span>Fast O(RT) Graph for Execution</span></h3>
+            <p class="step-idea"><span class="chip is-bad">Discrete only</span></p>
+          </div>
+          <div class="step-body">
+            <p>
+              FORTED attains its O(RT) efficiency by exploiting <a href="#forted">S&#8209;transitive dependencies</a>. As
+              such dependencies cannot be guaranteed in continuous space, FORTED is only well-defined in discrete
+              space.
+            </p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="compare" class="section">
+      <div class="section-heading">
+        <h2>Which Graph When?</h2>
+        <p>Pick a graph by what matters most: communication during execution, build speed, or continuous space.</p>
+      </div>
+      <div class="table-scroll compare-wrap">
+        <table class="compare-table">
+          <caption class="visually-hidden">Comparison of SAGE, MAGE and FORTED</caption>
+          <thead>
+            <tr>
+              <th scope="col">Method</th>
+              <th scope="col">Redundant edges</th>
+              <th scope="col">Continuous space</th>
+              <th scope="col">Build speed</th>
+              <th scope="col">vs ADG*</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">SAGE</th>
+              <td><span class="chip is-bad">High</span></td>
+              <td><span class="chip is-good">Yes</span></td>
+              <td><span class="chip is-good">Fast</span></td>
+              <td>~5000&times; faster, same communication</td>
+            </tr>
+            <tr>
+              <th scope="row">MAGE</th>
+              <td><span class="chip is-good">None</span></td>
+              <td><span class="chip is-good">Yes</span></td>
+              <td><span class="chip is-bad">Slow</span></td>
+              <td>~300&times; faster, ~16&times; less communication</td>
+            </tr>
+            <tr>
+              <th scope="row">FORTED</th>
+              <td><span class="chip is-good">Negligible</span></td>
+              <td><span class="chip is-bad">No</span></td>
+              <td><span class="chip is-good">Fastest</span></td>
+              <td>~8000&times; faster, ~14&times; less communication</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="compare-note">Build speed is relative to the other P3GASUS graphs. *500 agents, discrete space,
+          Python implementation.</p>
       </div>
     </section>
 
@@ -220,6 +755,11 @@
     <p>P3GASUS &middot; Marmot Lab, National University of Singapore</p>
   </footer>
   <script src="scripts/results.js" defer></script>
+  <script src="scripts/media.js" defer></script>
+  <script src="scripts/vizplayer.js" defer></script>
+  <script src="scripts/kdtree.js" defer></script>
+  <script src="scripts/discrete.js" defer></script>
+  <script src="scripts/nav.js" defer></script>
 </body>
 
 </html>

@@ -9,6 +9,10 @@
       parser: parseHeaderCsv,
       xKey: "NUM_AGENTS",
       xLabel: "Agents",
+      // The ADG time at 10,000 agents is a polynomial extrapolation (marked "(estimated)" in the CSV),
+      // not a measurement, so it is never plotted. SAGE and FORTED were measured there.
+      estimated: [{ column: "ADG_Time", x: 10000 }],
+      note: "ADG was not run at 10,000 agents; its extrapolated time (about 306 million s) is not plotted.",
       metrics: [
         {
           id: "time",
@@ -104,10 +108,13 @@
     }
   ];
 
+  // Opens on the C++ discrete results with a linear axis: ADG's time shooting up while the P3GASUS
+  // methods stay near zero is the headline. Log scale separates the P3GASUS methods from each other.
+  const defaultDataset = datasets.find((dataset) => dataset.id === "discrete-cpp") || datasets[0];
   const state = {
     dataById: new Map(),
-    dataset: datasets[0],
-    metric: datasets[0].metrics[0],
+    dataset: defaultDataset,
+    metric: defaultDataset.metrics[0],
     scale: "linear",
     selectedSeries: new Set(),
     colorBySeries: new Map(),
@@ -133,10 +140,23 @@
     datasetSelect.innerHTML = datasets
       .map((dataset) => `<option value="${dataset.id}">${dataset.label}</option>`)
       .join("");
+    datasetSelect.value = state.dataset.id;
     datasetSelect.addEventListener("change", onDatasetChange);
     metricSelect.addEventListener("change", onMetricChange);
+    scaleSelect.value = state.scale;
     scaleSelect.addEventListener("change", onScaleChange);
-    window.addEventListener("resize", () => render());
+    let resizeFrame = 0;
+    let lastWidth = 0;
+    window.addEventListener("resize", () => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        const width = chartWidth();
+        if (width !== lastWidth) {
+          lastWidth = width;
+          render();
+        }
+      });
+    });
 
     await Promise.all(datasets.map(loadDataset));
     populateMetrics();
@@ -241,34 +261,69 @@
     state.lastChart = chart;
     renderLegend(series);
     renderTable(series);
-    caption.textContent = `${state.dataset.label}: ${state.metric.label}. Use the controls to switch dataset, metric, and scale.`;
+    caption.textContent = captionText(chart);
   }
 
-  function makeChart(series, points) {
-    const width = Math.max(svg.clientWidth || 900, 640);
-    const height = 420;
-    const margin = { top: 22, right: 28, bottom: 54, left: 72 };
-    const innerWidth = width - margin.left - margin.right;
-    const innerHeight = height - margin.top - margin.bottom;
+  function captionText(chart) {
+    const parts = [`${state.dataset.label}: ${state.metric.label}.`];
+    if (chart.logX) parts.push("Both axes are logarithmic.");
+    else if (chart.logY) parts.push("The y-axis is logarithmic.");
+    if (chart.hasGap) parts.push("Dashed segments span team sizes with no measurements in between.");
+    if (state.dataset.note) parts.push(state.dataset.note);
+    return parts.join(" ");
+  }
 
-    const xValues = points.map((point) => point.x);
-    const yValues = points.map((point) => point.y).filter((value) => Number.isFinite(value) && value > 0);
+  // The chart is drawn at the SVG's real pixel width (one viewBox unit = one CSS pixel), so labels stay
+  // 12px on phones instead of being shrunk along with a fixed 640px drawing.
+  function chartWidth() {
+    return Math.max(280, Math.round(svg.getBoundingClientRect().width || svg.parentElement.clientWidth || 900));
+  }
+
+  function makeChart(selected, points) {
+    const width = chartWidth();
+    const compact = width < 520;
+    const height = Math.round(Math.min(420, Math.max(260, width * 0.62)));
+    const logY = state.scale === "log" && points.some((p) => p.y > 0);
+
+    const xValues = points.map((point) => point.x).filter((x) => Number.isFinite(x) && (!logY || x > 0));
     const xMin = Math.min(...xValues);
     const xMax = Math.max(...xValues);
-    const rawYMin = state.scale === "log" ? Math.min(...yValues) : 0;
-    const rawYMax = Math.max(...yValues);
-    const yMin = state.scale === "log" ? Math.max(rawYMin * 0.85, Number.MIN_VALUE) : 0;
-    const yMax = rawYMax * 1.08;
+    // Log-log only when team sizes span more than ~an order of magnitude (e.g. 10 to 10,000 agents).
+    const logX = logY && xMin > 0 && xMax / xMin >= 20;
+    const series = selected.map((item) => ({
+      ...item,
+      points: item.points.filter((p) => Number.isFinite(p.y) && (!logY || p.y > 0) && (!logX || p.x > 0))
+    }));
+    const yValues = series.flatMap((item) => item.points.map((p) => p.y));
 
-    const xScale = (x) => margin.left + ((x - xMin) / Math.max(xMax - xMin, 1)) * innerWidth;
-    const yScale = (y) => {
-      if (state.scale === "log") {
-        const logMin = Math.log10(yMin);
-        const logMax = Math.log10(yMax);
-        return margin.top + (1 - (Math.log10(Math.max(y, yMin)) - logMin) / Math.max(logMax - logMin, 1)) * innerHeight;
-      }
-      return margin.top + (1 - (y - yMin) / Math.max(yMax - yMin, 1)) * innerHeight;
-    };
+    const margin = { top: 16, right: compact ? 16 : 26, bottom: compact ? 48 : 54, left: 0 };
+    const innerHeight = height - margin.top - margin.bottom;
+    const yCount = Math.max(3, Math.floor(innerHeight / 44));
+
+    let yMin;
+    let yMax;
+    if (logY) {
+      [yMin, yMax] = logDomain(Math.min(...yValues), Math.max(...yValues));
+    } else {
+      // Start at zero and round the top up to a gridline.
+      yMin = 0;
+      const top = Math.max(...yValues) || 1;
+      const step = niceStep(top, yCount);
+      yMax = Math.ceil(top / step - 1e-9) * step;
+    }
+    const yTicks = yTicksFor(yMin, yMax, logY, innerHeight);
+
+    // Left margin fits the widest tick label plus the rotated axis title.
+    const labelWidth = Math.max(...yTicks.map((tick) => formatValue(tick).length)) * 6.8;
+    margin.left = Math.round(30 + labelWidth + 10);
+    const innerWidth = width - margin.left - margin.right;
+    const xTicks = logX
+      ? logTicks(xMin, xMax, innerWidth, 58)
+      : linearTicks(xMin, xMax, Math.max(3, Math.floor(innerWidth / 80)));
+
+    const xScale = makeScale(xMin, xMax, logX, margin.left, margin.left + innerWidth);
+    const yScale = makeScale(yMin, yMax, logY, margin.top + innerHeight, margin.top);
+    const hasGap = series.some((item) => gapSegments(item.points).some(Boolean));
 
     return {
       width,
@@ -280,31 +335,45 @@
       xMax,
       yMin,
       yMax,
+      logX,
+      logY,
+      xTicks,
+      yTicks,
       xScale,
       yScale,
       series,
+      hasGap,
       key: `${state.dataset.id}:${state.metric.id}:${state.scale}`
     };
+  }
+
+  function makeScale(min, max, log, from, to) {
+    if (log) {
+      const lo = Math.log10(min);
+      const span = Math.log10(max) - lo || 1;
+      return (v) => from + ((Math.log10(Math.max(v, min)) - lo) / span) * (to - from);
+    }
+    const span = max - min || 1;
+    return (v) => from + ((v - min) / span) * (to - from);
+  }
+
+  function logDomain(min, max) {
+    const lo = Math.log10(min);
+    const hi = Math.log10(max);
+    const pad = hi > lo ? (hi - lo) * 0.06 : 0.5;
+    return [10 ** (lo - pad), 10 ** (hi + pad)];
+  }
+
+  function yTicksFor(yMin, yMax, logY, innerHeight) {
+    const count = Math.max(3, Math.floor(innerHeight / 44));
+    return logY ? logTicks(yMin, yMax, innerHeight, 24) : linearTicks(yMin, yMax, count);
   }
 
   function drawChart(chart) {
     svg.setAttribute("viewBox", `0 0 ${chart.width} ${chart.height}`);
     svg.innerHTML = "";
-    drawGrid(
-      svg,
-      chart.width,
-      chart.height,
-      chart.margin,
-      chart.innerWidth,
-      chart.innerHeight,
-      chart.xMin,
-      chart.xMax,
-      chart.yMin,
-      chart.yMax,
-      chart.xScale,
-      chart.yScale
-    );
-    drawSeries(svg, chart.series, chart.xScale, chart.yScale);
+    drawGrid(svg, chart);
+    drawSeries(svg, chart);
   }
 
   function onSeriesToggle(event) {
@@ -338,7 +407,7 @@
     const previousChart = state.lastChart;
     renderLegend(series);
     renderTable(series);
-    caption.textContent = `${state.dataset.label}: ${state.metric.label}. Use the controls to switch dataset, metric, and scale.`;
+    caption.textContent = captionText(nextChart);
 
     if (!canAnimateYAxis(previousChart, nextChart)) {
       cancelChartAnimation();
@@ -377,26 +446,21 @@
       previousChart.key === nextChart.key &&
       previousChart.width === nextChart.width &&
       previousChart.height === nextChart.height &&
+      previousChart.margin.left === nextChart.margin.left &&
+      previousChart.logX === nextChart.logX &&
       previousChart.xMin === nextChart.xMin &&
       previousChart.xMax === nextChart.xMax
     );
   }
 
   function withYDomain(chart, yMin, yMax) {
-    const yScale = (y) => {
-      if (state.scale === "log") {
-        const logMin = Math.log10(yMin);
-        const logMax = Math.log10(yMax);
-        return chart.margin.top + (1 - (Math.log10(Math.max(y, yMin)) - logMin) / Math.max(logMax - logMin, 1)) * chart.innerHeight;
-      }
-      return chart.margin.top + (1 - (y - yMin) / Math.max(yMax - yMin, 1)) * chart.innerHeight;
-    };
-
+    const { margin, innerHeight } = chart;
     return {
       ...chart,
       yMin,
       yMax,
-      yScale
+      yTicks: yTicksFor(yMin, yMax, chart.logY, innerHeight),
+      yScale: makeScale(yMin, yMax, chart.logY, margin.top + innerHeight, margin.top)
     };
   }
 
@@ -414,54 +478,104 @@
     }
   }
 
-  function drawGrid(target, width, height, margin, innerWidth, innerHeight, xMin, xMax, yMin, yMax, xScale, yScale) {
+  function drawGrid(target, chart) {
+    const { width, height, margin, innerWidth, innerHeight, xScale, yScale } = chart;
     const group = el("g");
-    const yTicks = state.scale === "log" ? logTicks(yMin, yMax) : linearTicks(yMin, yMax, 5);
-    const xTicks = linearTicks(xMin, xMax, 5);
 
-    yTicks.forEach((tick) => {
+    chart.yTicks.forEach((tick) => {
       const y = yScale(tick);
+      if (y < margin.top - 0.5 || y > margin.top + innerHeight + 0.5) return;
       group.appendChild(line(margin.left, y, width - margin.right, y, "chart-grid"));
       group.appendChild(text(margin.left - 10, y + 4, formatValue(tick), "chart-label", "end"));
     });
 
-    xTicks.forEach((tick) => {
+    chart.xTicks.forEach((tick) => {
       const x = xScale(tick);
       group.appendChild(line(x, margin.top, x, height - margin.bottom, "chart-grid"));
-      group.appendChild(text(x, height - margin.bottom + 24, formatValue(tick), "chart-label", "middle"));
+      group.appendChild(text(x, height - margin.bottom + 22, formatValue(tick), "chart-label", "middle"));
     });
 
     group.appendChild(line(margin.left, height - margin.bottom, width - margin.right, height - margin.bottom, "chart-axis"));
     group.appendChild(line(margin.left, margin.top, margin.left, height - margin.bottom, "chart-axis"));
-    group.appendChild(text(margin.left + innerWidth / 2, height - 12, state.dataset.xLabel, "chart-label", "middle"));
-
-    const yTitle = text(18, margin.top + innerHeight / 2, `${state.metric.label} (${state.metric.unit})`, "chart-label", "middle");
-    yTitle.setAttribute("transform", `rotate(-90 18 ${margin.top + innerHeight / 2})`);
-    group.appendChild(yTitle);
+    group.appendChild(text(margin.left + innerWidth / 2, height - 10, state.dataset.xLabel, "chart-label", "middle"));
     target.appendChild(group);
+
+    // On a log axis the title says so, e.g. "Graph Creation Time (s, log scale)": the ticks are still
+    // seconds, spaced by powers of ten. Shorter forms are used when the axis is too short for it.
+    const { label, unit } = state.metric;
+    const titles = chart.logY
+      ? [`${label} (${unit}, log scale)`, `${label} (${unit}, log)`]
+      : [`${label} (${unit})`];
+    const yTitle = text(16, margin.top + innerHeight / 2, titles[0], "chart-label", "middle");
+    yTitle.setAttribute("transform", `rotate(-90 16 ${margin.top + innerHeight / 2})`);
+    group.appendChild(yTitle);
+    for (const title of titles) {
+      yTitle.textContent = title;
+      if (!yTitle.getComputedTextLength || yTitle.getComputedTextLength() <= innerHeight + margin.top) break;
+    }
   }
 
-  function drawSeries(target, series, xScale, yScale) {
-    series.forEach((item, index) => {
-      const color = colorForSeries(item.label, index);
-      const path = item.points
-        .map((point, pointIndex) => `${pointIndex === 0 ? "M" : "L"} ${xScale(point.x).toFixed(2)} ${yScale(point.y).toFixed(2)}`)
-        .join(" ");
-      const pathEl = el("path");
-      pathEl.setAttribute("class", "chart-line");
-      pathEl.setAttribute("d", path);
-      pathEl.setAttribute("stroke", color);
-      target.appendChild(pathEl);
+  // Marks consecutive points whose spacing is far larger than usual (e.g. 500 -> 10,000 agents), so the
+  // line between them can be dashed instead of implying measurements that were never taken. Spacing is
+  // measured in agents, not on screen, since the runs are evenly spaced in agents.
+  function gapSegments(points) {
+    const steps = points.slice(1).map((p, i) => p.x - points[i].x);
+    if (steps.length < 3) return steps.map(() => false);
+    const sorted = steps.slice().sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    return steps.map((step) => median > 0 && step > median * 5);
+  }
 
-      item.points.forEach((point) => {
+  function drawSeries(target, chart) {
+    const { xScale, yScale } = chart;
+    chart.series.forEach((item, index) => {
+      const color = colorForSeries(item.label, index);
+      const gaps = gapSegments(item.points);
+      const xy = item.points.map((p) => [xScale(p.x).toFixed(2), yScale(p.y).toFixed(2)]);
+      let solid = "";
+      let dashed = "";
+      xy.forEach(([x, y], i) => {
+        if (i === 0) {
+          solid += `M ${x} ${y}`;
+          return;
+        }
+        if (gaps[i - 1]) {
+          dashed += ` M ${xy[i - 1][0]} ${xy[i - 1][1]} L ${x} ${y}`;
+          solid += ` M ${x} ${y}`;
+        } else {
+          solid += ` L ${x} ${y}`;
+        }
+      });
+      [[solid, "chart-line"], [dashed, "chart-line is-gap"]].forEach(([d, className]) => {
+        if (!d.trim()) return;
+        const pathEl = el("path");
+        pathEl.setAttribute("class", className);
+        pathEl.setAttribute("d", d);
+        pathEl.setAttribute("stroke", color);
+        target.appendChild(pathEl);
+      });
+
+      // Where runs sit only a few pixels apart, drawing every marker would bury the line under their
+      // white outlines. Show a marker roughly every 10px (plus the ends and the edges of dashed gaps);
+      // the rest stay as invisible hover targets.
+      let lastShown = null;
+      item.points.forEach((point, i) => {
+        const cx = Number(xy[i][0]);
+        const cy = Number(xy[i][1]);
+        const edge = i === 0 || i === item.points.length - 1 || gaps[i - 1] || gaps[i];
+        const visible = edge || !lastShown || Math.hypot(cx - lastShown[0], cy - lastShown[1]) >= 10;
+        if (visible) lastShown = [cx, cy];
         const circle = el("circle");
-        circle.setAttribute("class", "chart-point");
-        circle.setAttribute("cx", xScale(point.x));
-        circle.setAttribute("cy", yScale(point.y));
+        circle.setAttribute("class", visible ? "chart-point" : "chart-point is-hit");
+        circle.setAttribute("cx", xy[i][0]);
+        circle.setAttribute("cy", xy[i][1]);
         circle.setAttribute("r", 4.5);
         circle.setAttribute("fill", color);
-        circle.addEventListener("mousemove", (event) => showTooltip(event, item.label, point));
-        circle.addEventListener("mouseleave", hideTooltip);
+        // Pointer events cover mouse hover and a tap on touch screens.
+        circle.addEventListener("pointerenter", (event) => showTooltip(event, item.label, point));
+        circle.addEventListener("pointermove", (event) => showTooltip(event, item.label, point));
+        circle.addEventListener("pointerdown", (event) => showTooltip(event, item.label, point));
+        circle.addEventListener("pointerleave", hideTooltip);
         target.appendChild(circle);
       });
     });
@@ -491,8 +605,11 @@
   function showTooltip(event, label, point) {
     tooltip.hidden = false;
     tooltip.innerHTML = `<strong>${label}</strong><br>${state.dataset.xLabel}: ${formatValue(point.x)}<br>${state.metric.label}: ${formatValue(point.y)} ${state.metric.unit}`;
-    const bounds = event.currentTarget.ownerSVGElement.getBoundingClientRect();
-    tooltip.style.left = `${event.clientX - bounds.left + 14}px`;
+    const wrap = tooltip.offsetParent || svg.parentElement;
+    const bounds = wrap.getBoundingClientRect();
+    let left = event.clientX - bounds.left + 14;
+    if (left + tooltip.offsetWidth > bounds.width - 8) left = event.clientX - bounds.left - tooltip.offsetWidth - 14;
+    tooltip.style.left = `${Math.max(8, left)}px`;
     tooltip.style.top = `${event.clientY - bounds.top - 10}px`;
   }
 
@@ -504,8 +621,8 @@
     if (metric.seriesFromGroups) {
       const groups = new Map();
       rows.forEach((row) => {
-        const x = Number(row[dataset.xKey]);
-        const y = Number(row[metric.valueKey]);
+        const x = toNumber(row[dataset.xKey]);
+        const y = toNumber(row[metric.valueKey]);
         const group = row[metric.groupKey];
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         if (!groups.has(group)) groups.set(group, []);
@@ -519,14 +636,25 @@
         }));
     }
 
+    const estimated = dataset.estimated || [];
     return metric.series.map(([label, key]) => ({
       label,
       points: averageByX(
         rows
-          .map((row) => ({ x: Number(row[dataset.xKey]), y: Number(row[key]) }))
+          .map((row) => ({ x: toNumber(row[dataset.xKey]), y: toNumber(row[key]) }))
+          // Empty cells (blank rows, notes) are missing values, not zeros; estimates are not measurements.
           .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+          .filter((point) => !estimated.some((e) => e.column === key && e.x === point.x))
       )
     }));
+  }
+
+  // Numbers, including quoted ones with thousands separators ("10,000"). Empty or text cells give NaN.
+  function toNumber(value) {
+    if (typeof value === "number") return value;
+    const textValue = String(value == null ? "" : value).trim().replace(/,/g, "");
+    if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(textValue)) return NaN;
+    return Number(textValue);
   }
 
   function buildColorMap(series) {
@@ -567,41 +695,95 @@
       .slice(1)
       .map(splitCsvLine)
       .filter((cells) => cells.length > 12)
+      // Columns: 0 agents, 1 update rate, 5 ADG time, 6 SAGE time, 7 MAGE time, 8 SAGE speedup (= 5 / 6),
+      // 9 MAGE speedup (= 5 / 7), 11 SAGE comms, 12 MAGE comms, 13 comms ratio (= 11 / 12).
       .map((cells) => ({
-        agents: Number(cells[0]),
-        frequencyHz: Number(cells[1]),
-        adgTime: Number(cells[3]),
-        sageTime: Number(cells[6]),
-        mageTime: Number(cells[7]),
-        sageSpeedup: Number(cells[8]),
-        mageSpeedup: Number(cells[9]),
-        sageComms: Number(cells[11]),
-        mageComms: Number(cells[12]),
-        mageCommsRatio: Number(cells[13])
-      }));
+        agents: toNumber(cells[0]),
+        frequencyHz: toNumber(cells[1]),
+        adgTime: toNumber(cells[5]),
+        sageTime: toNumber(cells[6]),
+        mageTime: toNumber(cells[7]),
+        sageSpeedup: toNumber(cells[8]),
+        mageSpeedup: toNumber(cells[9]),
+        sageComms: toNumber(cells[11]),
+        mageComms: toNumber(cells[12]),
+        mageCommsRatio: toNumber(cells[13])
+      }))
+      .filter((row) => Number.isFinite(row.agents));
   }
 
+  // Splits one CSV line, keeping commas inside double quotes ("10,000") and unescaping "".
   function splitCsvLine(line) {
-    return line.split(",").map((cell) => cell.trim());
+    const cells = [];
+    let cell = "";
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ",") {
+        cells.push(cell.trim());
+        cell = "";
+      } else cell += ch;
+    }
+    cells.push(cell.trim());
+    return cells;
   }
 
   function numberOrString(value) {
-    const number = Number(value);
-    return Number.isFinite(number) && value !== "" ? number : value;
+    const number = toNumber(value);
+    return Number.isFinite(number) ? number : value;
+  }
+
+  const clean = (v) => parseFloat(v.toPrecision(12));
+
+  // Step of 1, 2, 2.5 or 5 x 10^k that splits the range into about `count` intervals.
+  function niceStep(range, count) {
+    const raw = range / Math.max(count, 1);
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const m = raw / power;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * power;
   }
 
   function linearTicks(min, max, count) {
-    if (min === max) return [min];
-    const step = (max - min) / (count - 1);
-    return Array.from({ length: count }, (_, index) => min + step * index);
+    if (!(max > min)) return [min];
+    const step = niceStep(max - min, count);
+    const ticks = [];
+    for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + step * 1e-9; v += step) ticks.push(clean(v));
+    return ticks;
   }
 
-  function logTicks(min, max) {
-    const start = Math.floor(Math.log10(min));
-    const end = Math.ceil(Math.log10(max));
-    const ticks = [];
-    for (let power = start; power <= end; power += 1) ticks.push(10 ** power);
-    return ticks.filter((tick) => tick >= min && tick <= max);
+  // The densest of 1-9, 1-2-3-5, 1-2-5 or powers of ten whose labels stay at least `minGap` pixels apart
+  // on an axis `length` pixels long. Ranges narrower than about one power of ten fall back to round
+  // linear steps, so the axis never ends up with one label or none.
+  function logTicks(min, max, length, minGap) {
+    const lo = Math.floor(Math.log10(min));
+    const hi = Math.ceil(Math.log10(max));
+    const span = Math.log10(max) - Math.log10(min) || 1;
+    const inRange = (v) => v >= min * (1 - 1e-9) && v <= max * (1 + 1e-9);
+    const build = (mantissas) => {
+      const ticks = [];
+      for (let p = lo; p <= hi; p++) mantissas.forEach((m) => ticks.push(clean(m * 10 ** p)));
+      return ticks.filter(inRange);
+    };
+    const gap = (ticks) =>
+      Math.min(...ticks.slice(1).map((t, i) => ((Math.log10(t) - Math.log10(ticks[i])) / span) * length));
+    const options = [[1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 5], [1, 2, 5], [1]].map(build);
+    const fits = options.find((t) => t.length >= 2 && gap(t) >= minGap);
+    if (fits) return fits;
+
+    const powers = options[3];
+    if (powers.length >= 2) {
+      const every = Math.ceil(minGap / ((1 / span) * length));
+      return powers.filter((_, i) => i % every === 0);
+    }
+    const count = Math.max(2, Math.floor(length / (minGap * 1.6)));
+    return linearTicks(min, max, count).filter((v) => v > 0);
   }
 
   function formatValue(value) {

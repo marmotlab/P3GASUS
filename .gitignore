@@ -6,3 +6,6 @@ scenarios/*
 recorded_rosbag/*
 rosbag*
 
+# Local-only files kept out of the site and the repo
+site_archive/
+ICRA 2026/
